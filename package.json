@@ -1,0 +1,43 @@
+{
+  "name": "pin-files",
+  "displayName": "Pin Files",
+  "description": "Pin files and folders to a 'Pinned' view in the Explorer.",
+  "version": "0.0.3",
+  "publisher": "techiediaries",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "views": {
+      "explorer": [{ "id": "pinnedFiles", "name": "Pinned" }]
+    },
+    "commands": [
+      { "command": "pinFiles.pin", "title": "Add to Pinned", "category": "Pin Files", "icon": "$(pin)" },
+      { "command": "pinFiles.unpin", "title": "Remove from Pinned", "category": "Pin Files", "icon": "$(pinned)" },
+      { "command": "pinFiles.clear", "title": "Unpin All", "category": "Pin Files", "icon": "$(clear-all)" },
+      { "command": "pinFiles.reveal", "title": "Reveal in Explorer View", "category": "Pin Files" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "pinFiles.pin", "group": "navigation@0" }
+      ],
+      "editor/title/context": [
+        { "command": "pinFiles.pin", "group": "pin@1" }
+      ],
+      "view/title": [
+        { "command": "pinFiles.clear", "when": "view == pinnedFiles", "group": "navigation" }
+      ],
+      "view/item/context": [
+        { "command": "pinFiles.unpin", "when": "view == pinnedFiles && viewItem == pinned", "group": "inline" },
+        { "command": "pinFiles.unpin", "when": "view == pinnedFiles && viewItem == pinned", "group": "pin@1" },
+        { "command": "pinFiles.pin", "when": "view == pinnedFiles && viewItem == child", "group": "pin@1" },
+        { "command": "pinFiles.reveal", "when": "view == pinnedFiles", "group": "pin@2" }
+      ],
+      "commandPalette": [
+        { "command": "pinFiles.reveal", "when": "false" }
+      ]
+    }
+  }
+}
