@@ -437,6 +437,18 @@ function activate(context) {
         for (const p of paths.sort((a, b) => b.length - a.length)) if (model.findGroup(d, p)) model.removeGroup(d, p);
       });
     }),
+    // ⓘ button: open the bundled README as a rendered guide (plain text if the Markdown preview is unavailable).
+    cmd('pinFiles.help', async () => {
+      const files = await vscode.workspace.fs.readDirectory(context.extensionUri);
+      const readme = files.find(([n]) => /^readme\.md$/i.test(n));
+      if (!readme) return vscode.window.showErrorMessage('Pin Files: the guide (README.md) is missing.');
+      const uri = vscode.Uri.joinPath(context.extensionUri, readme[0]);
+      try {
+        await vscode.commands.executeCommand('markdown.showPreview', uri);
+      } catch {
+        await vscode.window.showTextDocument(uri, { preview: true });
+      }
+    }),
     cmd('pinFiles.addDefaultFolders', async () => {
       let n = 0;
       await provider.change((d) => (n = model.addDefaultFolders(d, defaultFolders())));

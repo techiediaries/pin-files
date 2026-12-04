@@ -2,7 +2,7 @@
   "name": "pin-files",
   "displayName": "Pin Files",
   "description": "Pin files and folders to a 'Pinned' view in the Explorer: your own folders and subfolders, default folders, automatic date folders, sort by name or date.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "techiediaries",
   "license": "MIT",
   "engines": {
@@ -89,6 +89,12 @@
         "command": "pinFiles.reveal",
         "title": "Reveal in Explorer View",
         "category": "Pin Files"
+      },
+      {
+        "command": "pinFiles.help",
+        "title": "Guide",
+        "category": "Pin Files",
+        "icon": "$(info)"
       }
     ],
     "menus": {
@@ -132,6 +138,11 @@
           "command": "pinFiles.addDefaultFolders",
           "when": "view == pinnedFiles",
           "group": "more@1"
+        },
+        {
+          "command": "pinFiles.help",
+          "when": "view == pinnedFiles",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [
