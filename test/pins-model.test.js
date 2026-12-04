@@ -149,3 +149,56 @@ test('addDefaultFolders creates only the missing ones, with subfolders', () => {
   assert.strictEqual(m.addDefaultFolders(d, ['Docs/API', ' ', 'Work/Client']), 3);
   assert.ok(m.findGroup(d, 'Work/Client'));
 });
+
+test('classifyName guesses the kind from the name only', () => {
+  const f = (e, dir = false, c) => m.classifyName(e, dir, c);
+  assert.strictEqual(f('docs/README.md'), 'Docs');
+  assert.strictEqual(f('src/app.test.js'), 'Tests');
+  assert.strictEqual(f('vite.config.ts'), 'Config');
+  assert.strictEqual(f('.env.local'), 'Config');
+  assert.strictEqual(f('package.json'), 'Config');
+  assert.strictEqual(f('logo.png'), 'Media');
+  assert.strictEqual(f('sales.csv'), 'Data');
+  assert.strictEqual(f('server.js'), 'Code');
+  assert.strictEqual(f('chesswar', true), 'Games');
+  assert.strictEqual(f('tile-cutter', true), 'Tools');
+  assert.strictEqual(f('douas-app', true), 'Apps');
+  assert.strictEqual(f('webtutpro-site', true), 'Websites');
+  assert.strictEqual(f('agents-series', true), 'Docs');
+  assert.strictEqual(f('awfaq', true), undefined);
+  assert.strictEqual(f('awfaq', true, { Islamic: ['awfaq', 'quran'] }), 'Islamic');
+  assert.strictEqual(f('notes.org', false, { Notes: ['.org'] }), 'Notes');
+});
+
+test('projectOf takes the first folder or the pinned folder', () => {
+  assert.strictEqual(m.projectOf('chesswar/src/x.js', false), 'chesswar');
+  assert.strictEqual(m.projectOf('README.md', false), '');
+  assert.strictEqual(m.projectOf('awfaq', true), 'awfaq');
+  assert.strictEqual(m.projectOf('C:\\Users\\pc\\Documents\\quran-proto\\index.html', false), 'quran-proto');
+  assert.strictEqual(m.projectOf('C:\\Users\\pc\\Documents\\douas-app', true), 'douas-app');
+});
+
+test('dateFolder names', () => {
+  const t = new Date(2026, 11, 4, 10).getTime();
+  assert.strictEqual(m.dateFolder(t), '2026-12');
+  assert.strictEqual(m.dateFolder(t, 'day'), '2026-12-04');
+  assert.strictEqual(m.dateFolder(t, 'year'), '2026');
+  assert.strictEqual(m.dateFolder(t, 'week'), '2026-W49');
+  assert.strictEqual(m.dateFolder(new Date(2027, 0, 1).getTime(), 'week'), '2026-W53');
+  assert.strictEqual(m.dateFolder(0), 'No date');
+});
+
+test('planMoves / applyMoves / removeEmptyGroups', () => {
+  const d = m.normalize({ pins: ['a.md', 'b.js'], groups: [{ name: 'Old', pins: ['c.png'] }] });
+  const kind = (p) => m.classifyName(p.entry, false);
+  assert.deepStrictEqual(m.planMoves(d, kind), [
+    { entry: 'a.md', from: '', to: 'Docs' },
+    { entry: 'b.js', from: '', to: 'Code' },
+  ]);
+  const all = m.planMoves(d, (p) => `By type/${kind(p)}`, 'all');
+  assert.strictEqual(all.length, 3);
+  m.applyMoves(d, all, eq);
+  assert.deepStrictEqual(m.groupPaths(d), ['Old', 'By type', 'By type/Docs', 'By type/Code', 'By type/Media']);
+  assert.deepStrictEqual(m.removeEmptyGroups(d), ['Old']);
+  assert.deepStrictEqual(m.planMoves(d, (p) => p.group, 'all'), []);
+});

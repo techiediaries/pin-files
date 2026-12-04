@@ -221,6 +221,147 @@ function addDefaultFolders(data, paths = DEFAULT_FOLDERS) {
   return groupPaths(data).length - before;
 }
 
+// --- organizing (names only: never reads file contents) ----------------------
+// Built-in kinds, checked in this order. `words` match name tokens ("tile-cutter" -> tile, cutter);
+// a word of 4+ letters also matches inside a token ("chesswar" contains "chess"). `ext` = file extensions.
+const TYPE_RULES = [
+  { folder: 'Tests', words: ['test', 'tests', 'spec', 'specs', 'e2e', '__tests__', 'playwright', 'vitest', 'jest'] },
+  { folder: 'Games', words: ['game', 'games', 'quest', 'chess', 'rpg', 'puzzle', 'platformer', 'scroller', 'arcade', 'battle', 'hero', 'war', 'card', 'cards', 'swipe', 'level', 'levels'] },
+  { folder: 'Websites', words: ['site', 'website', 'blog', 'landing', 'portfolio', 'www', 'web', 'homepage'] },
+  { folder: 'Tools', words: ['tool', 'tools', 'cli', 'script', 'scripts', 'util', 'utils', 'kit', 'generator', 'cutter', 'converter', 'extension', 'plugin', 'keyboard', 'bot', 'mcp', 'sdk', 'framework'] },
+  { folder: 'Apps', words: ['app', 'apps', 'pwa', 'mobile', 'android', 'ios', 'dashboard', 'pos', 'editor', 'studio', 'desktop', 'admin', 'reader', 'tracker', 'manager'] },
+  { folder: 'Docs', words: ['doc', 'docs', 'readme', 'guide', 'notes', 'note', 'book', 'books', 'tutorial', 'series', 'article', 'articles', 'prd', 'plan', 'todo', 'changelog', 'report', 'reports', 'story', 'stories'],
+    ext: ['md', 'mdx', 'txt', 'pdf', 'doc', 'docx', 'rst', 'odt', 'rtf', 'epub'] },
+  { folder: 'Data', words: ['data', 'dataset', 'datasets', 'db', 'database', 'seed', 'seeds', 'export', 'exports', 'backup', 'backups', 'dump'],
+    ext: ['csv', 'tsv', 'db', 'sqlite', 'sqlite3', 'sql', 'xlsx', 'xls', 'parquet', 'ndjson', 'jsonl'] },
+  { folder: 'Media', words: ['asset', 'assets', 'image', 'images', 'img', 'media', 'icon', 'icons', 'font', 'fonts', 'audio', 'video', 'videos', 'sprites', 'art'],
+    ext: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'bmp', 'mp3', 'wav', 'ogg', 'mp4', 'mov', 'webm', 'mkv', 'ttf', 'otf', 'woff', 'woff2', 'psd', 'fig', 'blend'] },
+  { folder: 'Config', words: ['config', 'configs', 'settings', 'setup', 'env', 'dockerfile', 'makefile', 'gitignore', 'tsconfig', 'eslintrc', 'prettierrc', 'editorconfig'],
+    ext: ['json', 'yml', 'yaml', 'toml', 'ini', 'env', 'xml', 'lock', 'cfg', 'conf', 'properties', 'plist'] },
+  { folder: 'Code', words: ['src', 'lib', 'libs', 'api', 'server', 'client', 'core', 'packages', 'components'],
+    ext: ['js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx', 'py', 'rs', 'go', 'java', 'cs', 'cpp', 'cc', 'c', 'h', 'hpp', 'php', 'rb', 'swift', 'kt', 'dart', 'lua', 'vue', 'svelte', 'html', 'htm', 'css', 'scss', 'sass', 'less', 'sh', 'bash', 'ps1', 'bat', 'njk', 'ejs', 'hbs'] },
+];
+
+// "Tile-Cutter_v2.config.json" -> ext "json", tokens [tile, cutter, v, 2, config]
+function nameParts(entry) {
+  const base = baseName(entry);
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : base.startsWith('.') ? base.slice(1).toLowerCase() : '';
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const tokens = stem
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/)
+    .map((t) => t.toLowerCase())
+    .filter(Boolean);
+  return { base, ext, tokens, stem: stem.toLowerCase() };
+}
+
+const wordHit = (tokens, stem, words) =>
+  words.some((w) => tokens.includes(w) || stem === w || (w.length >= 4 && tokens.some((t) => t.includes(w))));
+
+// custom: { "Folder": ["keyword", ".ext"] } — checked before the built-in rules.
+function compileRules(custom) {
+  const own = Object.entries(custom || {}).map(([folder, list]) => ({
+    folder,
+    words: (list || []).filter((x) => !String(x).startsWith('.')).map((x) => String(x).toLowerCase()),
+    ext: (list || []).filter((x) => String(x).startsWith('.')).map((x) => String(x).slice(1).toLowerCase()),
+  }));
+  return [...own, ...TYPE_RULES];
+}
+
+// The kind folder for a name. Files: test/config names first, then extension, then words.
+// Folders (projects): words only. Returns undefined when nothing matches.
+function classifyName(entry, isDir, custom) {
+  const rules = compileRules(custom);
+  const { base, ext, tokens, stem } = nameParts(entry);
+  const own = rules.slice(0, rules.length - TYPE_RULES.length);
+  for (const r of own) if ((!isDir && r.ext.includes(ext)) || wordHit(tokens, stem, r.words)) return r.folder;
+  if (!isDir) {
+    if (/\.(test|spec)\.[a-z0-9]+$/i.test(base)) return 'Tests';
+    if (/(^|\.)(config|rc)\.[a-z0-9]+$/i.test(base) || /^\.(env|git|npm|editor|prettier|eslint)/i.test(base)) return 'Config';
+    if (/^(dockerfile|makefile|procfile)$/i.test(base)) return 'Config';
+    for (const r of TYPE_RULES) if (r.ext && r.ext.includes(ext)) return r.folder;
+  }
+  for (const r of TYPE_RULES) if (wordHit(tokens, stem, r.words)) return r.folder;
+  return undefined;
+}
+
+// The project an entry belongs to: the first folder of a workspace-relative path, or the pinned folder itself.
+function projectOf(entry, isDir) {
+  const parts = entry.split(/[\\/]/).filter(Boolean);
+  if (/^[a-z]:$/i.test(parts[0] || '') || entry.startsWith('/') || entry.startsWith('\\')) {
+    // Absolute (outside the workspace): the folder itself, or the file's parent folder.
+    return isDir ? parts[parts.length - 1] : parts[parts.length - 2] || '';
+  }
+  return parts.length > 1 || isDir ? parts[0] : '';
+}
+
+// Folder name for a date. by: day | week | month | year. ms = 0 -> "No date".
+function dateFolder(ms, by = 'month') {
+  if (!ms) return 'No date';
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  if (by === 'year') return String(d.getFullYear());
+  if (by === 'day') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  if (by === 'week') {
+    // ISO week: the Thursday of this week decides the year.
+    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7));
+    const jan4 = new Date(t.getFullYear(), 0, 4);
+    const week = 1 + Math.round(((t - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+    return `${t.getFullYear()}-W${pad(week)}`;
+  }
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+}
+
+// Every pin as { entry, group, added (ms) }. scope 'unfiled' = top-level pins only; 'all' = every folder.
+function allPins(data, scope = 'all') {
+  const out = [];
+  const walk = (node, groupPath) => {
+    for (const entry of node.pins) out.push({ entry, group: groupPath, added: Date.parse(node.added[entry] || '') || 0 });
+    if (scope === 'all') for (const g of node.groups) walk(g, groupPath ? `${groupPath}/${g.name}` : g.name);
+  };
+  walk(data, '');
+  return out;
+}
+
+// targetOf(pin) -> folder path, or undefined to leave the pin where it is.
+// Returns the moves [{ entry, from, to }] that actually change something.
+function planMoves(data, targetOf, scope = 'unfiled') {
+  const moves = [];
+  for (const pin of allPins(data, scope)) {
+    const to = targetOf(pin);
+    if (to === undefined) continue;
+    const norm = splitPath(to).join('/');
+    if (norm !== pin.group) moves.push({ entry: pin.entry, from: pin.group, to: norm });
+  }
+  return moves;
+}
+
+function applyMoves(data, moves, same = sameDefault) {
+  for (const m of moves) {
+    if (!findGroup(data, m.from || '')) throw new Error(`No folder "${m.from}".`);
+    movePins(data, m.from || '', m.to || '', [m.entry], same);
+  }
+  return moves.length;
+}
+
+// Deletes folders with no pins and no non-empty subfolders. Returns their paths.
+function removeEmptyGroups(data) {
+  const removed = [];
+  const walk = (node, prefix) => {
+    node.groups = node.groups.filter((g) => {
+      const p = prefix ? `${prefix}/${g.name}` : g.name;
+      walk(g, p);
+      if (g.pins.length || g.groups.length) return true;
+      removed.push(p);
+      return false;
+    });
+  };
+  walk(data, '');
+  return removed;
+}
+
 // What to write to disk: no empty "added" maps, and flat ({ pins }) until a folder exists.
 function serialize(data) {
   const node = (n) => ({
@@ -272,4 +413,13 @@ module.exports = {
   DATE_BUCKETS,
   DEFAULT_FOLDERS,
   addDefaultFolders,
+  TYPE_RULES,
+  nameParts,
+  classifyName,
+  projectOf,
+  dateFolder,
+  allPins,
+  planMoves,
+  applyMoves,
+  removeEmptyGroups,
 };

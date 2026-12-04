@@ -39,6 +39,27 @@ and sort last.
   folder it lives in; unpinning it there removes it from that folder. Turn it
   off with `pinFiles.dateFolders`.
 
+## Organize with Claude / MCP (0.4.0)
+
+Names and dates only — file contents are never read.
+
+- `list_pinned` with `format: "json"`: every pin with its folder, pinned and
+  modified dates, kind, extension, project name (first folder of its path),
+  and guessed types for the file and its project.
+- `organize` with `by`:
+  - `"date"`: folders like `2026-12` (`granularity`: day / week / month / year;
+    `date_source`: pinned or modified).
+  - `"type"`: kind of file from its name (Docs, Code, Config, Tests, Media, Data…; else Other).
+  - `"project"`: kind of project from the project name (Games, Apps, Tools,
+    Websites, Docs…), else from the file name, else Projects.
+  - Options: `into` (parent folder, e.g. `By type`), `scope` (`unfiled` = top-level
+    pins only, the default; `all`), `rules` (`{ "Islamic": ["quran", "doua"] }`,
+    checked first), `remove_empty`, `dry_run` (preview).
+- `move` with `moves: [{ path, from, to }]`: apply your own plan in one call.
+
+Ask Claude e.g. "organize my pins by project type" — it can use `organize`, or
+read `list_pinned` JSON and judge each name itself, then `move` them.
+
 Version `v1` (git tag) is the flat 0.0.3 before folders.
 
 ## Claude Code / MCP
@@ -54,7 +75,7 @@ Old flat files still load.
 
 `mcp-server.js` is a dependency-free MCP server with `pin` / `unpin` (optional
 `group`, e.g. `"Docs/API"`), `list_pinned` (tree), `clear_pinned`,
-`create_group`, `rename_group`, `delete_group` and `move` tools:
+`create_group`, `rename_group`, `delete_group`, `move` and `organize` tools:
 
     claude mcp add pin-files -s user -- node /path/to/pin-files/mcp-server.js
 
