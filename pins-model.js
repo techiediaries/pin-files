@@ -1,17 +1,29 @@
 // Pure data model of .vscode/pinned.json, shared by the extension and the MCP server.
-// Shape: { pins: string[], groups: [{ name, pins: string[], groups: [...] }] }
+// Shape: { pins: string[], added?: { [entry]: ISO date }, groups: [{ name, created?: ISO date, pins, added?, groups }] }
+// `added` holds when each pin was pinned; `created` when a folder was made (both missing in older files).
 // A group is addressed by its path: "Docs/API" ('' or [] = the root).
 // Functions mutate the data they are given and throw an Error with a readable message.
 
+const now = () => new Date().toISOString();
 const sameDefault = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 function normalize(raw) {
-  const node = (n) => ({
-    pins: Array.isArray(n && n.pins) ? n.pins.filter((p) => typeof p === 'string') : [],
-    groups: Array.isArray(n && n.groups)
-      ? n.groups.filter((g) => g && typeof g.name === 'string' && g.name).map((g) => ({ name: g.name, ...node(g) }))
-      : [],
-  });
+  const node = (n) => {
+    const pins = Array.isArray(n && n.pins) ? n.pins.filter((p) => typeof p === 'string') : [];
+    const added = {};
+    if (n && n.added && typeof n.added === 'object') {
+      for (const p of pins) if (typeof n.added[p] === 'string') added[p] = n.added[p];
+    }
+    return {
+      pins,
+      added,
+      groups: Array.isArray(n && n.groups)
+        ? n.groups
+            .filter((g) => g && typeof g.name === 'string' && g.name)
+            .map((g) => ({ name: g.name, ...(typeof g.created === 'string' ? { created: g.created } : {}), ...node(g) }))
+        : [],
+    };
+  };
   return node(raw);
 }
 
@@ -46,29 +58,41 @@ function ensureGroup(data, groupPath) {
   let node = data;
   for (const name of splitPath(groupPath).map(checkName)) {
     let next = node.groups.find((g) => g.name === name);
-    if (!next) node.groups.push((next = { name, pins: [], groups: [] }));
+    if (!next) node.groups.push((next = { name, created: now(), pins: [], added: {}, groups: [] }));
     node = next;
   }
   return node;
 }
 
-function addPins(data, groupPath, entries, same = sameDefault) {
+// dates: optional { [entry]: ISO } to keep (used when moving); new pins get now().
+function addPins(data, groupPath, entries, same = sameDefault, dates = {}) {
   const g = ensureGroup(data, groupPath);
-  for (const e of entries) if (!g.pins.some((x) => same(x, e))) g.pins.push(e);
+  for (const e of entries) {
+    if (g.pins.some((x) => same(x, e))) continue;
+    g.pins.push(e);
+    g.added[e] = dates[e] || now();
+  }
   return g;
 }
 
+// Returns the removed entries' dates ({ [entry]: ISO }).
 function removePins(data, groupPath, entries, same = sameDefault) {
   const g = getGroup(data, groupPath);
-  g.pins = g.pins.filter((x) => !entries.some((e) => same(x, e)));
-  return g;
+  const removed = {};
+  g.pins = g.pins.filter((x) => {
+    if (!entries.some((e) => same(x, e))) return true;
+    if (g.added[x]) removed[x] = g.added[x];
+    delete g.added[x];
+    return false;
+  });
+  return removed;
 }
 
 function addGroup(data, parentPath, name) {
   const parent = getGroup(data, parentPath);
   const n = checkName(name);
   if (parent.groups.some((g) => g.name === n)) throw new Error(`Folder "${n}" already exists here.`);
-  const g = { name: n, pins: [], groups: [] };
+  const g = { name: n, created: now(), pins: [], added: {}, groups: [] };
   parent.groups.push(g);
   return g;
 }
@@ -110,8 +134,10 @@ function moveGroup(data, groupPath, toParentPath) {
 }
 
 function movePins(data, fromPath, toPath, entries, same = sameDefault) {
-  removePins(data, fromPath, entries, same);
-  return addPins(data, toPath, entries, same);
+  const g = getGroup(data, fromPath);
+  const moving = g.pins.filter((x) => entries.some((e) => same(x, e)));
+  const dates = removePins(data, fromPath, moving, same);
+  return addPins(data, toPath, moving, same, dates);
 }
 
 // Every group path, depth first: ['Docs', 'Docs/API', ...]
@@ -126,6 +152,49 @@ function groupPaths(data) {
   };
   walk(data, '');
   return out;
+}
+
+// --- sorting ---------------------------------------------------------------
+// mode: 'manual' (stored order) | 'name' | 'added' (newest pinned first) | 'modified' (newest file first).
+// mtimeOf(entry) -> number (ms) is needed for 'modified'. A folder's date is its newest date inside
+// (for 'added': its own creation too), so the folder you worked in last comes first.
+const SORT_MODES = ['manual', 'name', 'added', 'modified'];
+
+function newest(node, mode, mtimeOf) {
+  let best = mode === 'added' && node.created ? Date.parse(node.created) || 0 : 0;
+  for (const p of node.pins) {
+    const t = mode === 'added' ? Date.parse(node.added[p] || '') || 0 : (mtimeOf && mtimeOf(p)) || 0;
+    if (t > best) best = t;
+  }
+  for (const g of node.groups) best = Math.max(best, newest(g, mode, mtimeOf));
+  return best;
+}
+
+const baseName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+function sortNode(node, mode = 'manual', mtimeOf) {
+  const groups = node.groups.slice();
+  const pins = node.pins.slice();
+  if (mode === 'name') {
+    groups.sort((a, b) => byName(a.name, b.name));
+    pins.sort((a, b) => byName(baseName(a), baseName(b)));
+  } else if (mode === 'added' || mode === 'modified') {
+    const pinTime = (p) => (mode === 'added' ? Date.parse(node.added[p] || '') || 0 : (mtimeOf && mtimeOf(p)) || 0);
+    groups.sort((a, b) => newest(b, mode, mtimeOf) - newest(a, mode, mtimeOf)); // stable: ties keep stored order
+    pins.sort((a, b) => pinTime(b) - pinTime(a));
+  }
+  return { groups, pins };
+}
+
+// What to write to disk: no empty "added" maps, and flat ({ pins }) until a folder exists.
+function serialize(data) {
+  const node = (n) => ({
+    pins: n.pins,
+    ...(Object.keys(n.added || {}).length ? { added: n.added } : {}),
+    ...(n.groups.length ? { groups: n.groups.map((g) => ({ name: g.name, ...(g.created ? { created: g.created } : {}), ...node(g) })) } : {}),
+  });
+  return node(data);
 }
 
 function countPins(node) {
@@ -162,4 +231,7 @@ module.exports = {
   groupPaths,
   countPins,
   toText,
+  sortNode,
+  serialize,
+  SORT_MODES,
 };

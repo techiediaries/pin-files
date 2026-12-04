@@ -5,10 +5,10 @@ const m = require('../pins-model');
 const eq = (a, b) => a === b;
 
 test('normalize keeps old flat files and drops junk', () => {
-  assert.deepStrictEqual(m.normalize({ pins: ['a', 3] }), { pins: ['a'], groups: [] });
-  assert.deepStrictEqual(m.normalize(null), { pins: [], groups: [] });
+  assert.deepStrictEqual(m.normalize({ pins: ['a', 3] }), { pins: ['a'], added: {}, groups: [] });
+  assert.deepStrictEqual(m.normalize(null), { pins: [], added: {}, groups: [] });
   const d = m.normalize({ groups: [{ name: 'A', groups: [{ name: 'B', pins: ['x'] }, { name: '' }] }] });
-  assert.deepStrictEqual(d.groups[0].groups, [{ name: 'B', pins: ['x'], groups: [] }]);
+  assert.deepStrictEqual(d.groups[0].groups, [{ name: 'B', pins: ['x'], added: {}, groups: [] }]);
 });
 
 test('addPins creates nested folders and skips duplicates', () => {
@@ -67,4 +67,46 @@ test('toText shows the tree', () => {
   const d = m.normalize({ pins: ['r'] });
   m.addPins(d, 'A/B', ['x'], eq);
   assert.strictEqual(m.toText(d), 'A/\n  B/\n    x\nr');
+});
+
+test('pins and folders get dates; moving keeps the pin date; unpin drops it', () => {
+  const d = m.normalize({ pins: ['old'] });
+  m.addPins(d, '', ['new'], eq);
+  assert.ok(!d.added.old && d.added.new);
+  assert.ok(m.findGroup(d, 'X') === undefined);
+  m.addPins(d, 'X', [], eq);
+  assert.ok(m.findGroup(d, 'X').created);
+  const date = d.added.new;
+  m.movePins(d, '', 'X', ['new'], eq);
+  assert.strictEqual(m.findGroup(d, 'X').added.new, date);
+  assert.ok(!('new' in d.added));
+  m.removePins(d, 'X', ['new'], eq);
+  assert.deepStrictEqual(m.findGroup(d, 'X').added, {});
+});
+
+test('serialize stays flat without folders and keeps dates', () => {
+  const d = m.normalize({ pins: ['a'], added: { a: '2026-01-01T00:00:00.000Z', ghost: 'x' } });
+  assert.deepStrictEqual(m.serialize(d), { pins: ['a'], added: { a: '2026-01-01T00:00:00.000Z' } });
+  assert.deepStrictEqual(m.serialize(m.normalize({ pins: ['b'] })), { pins: ['b'] });
+  const back = m.normalize(m.serialize(m.normalize({ groups: [{ name: 'G', created: '2026-02-01T00:00:00.000Z', pins: [] }] })));
+  assert.strictEqual(back.groups[0].created, '2026-02-01T00:00:00.000Z');
+});
+
+test('sortNode by name, date pinned and date modified', () => {
+  const d = m.normalize({
+    pins: ['z/b.md', 'a.md', 'old.md'],
+    added: { 'z/b.md': '2026-03-01T00:00:00Z', 'a.md': '2026-01-01T00:00:00Z' },
+    groups: [
+      { name: 'Old', created: '2025-01-01T00:00:00Z', pins: ['in.md'], added: { 'in.md': '2026-04-01T00:00:00Z' } },
+      { name: 'Beta', created: '2026-02-01T00:00:00Z', pins: [] },
+    ],
+  });
+  const names = (r) => [r.groups.map((g) => g.name), r.pins];
+  assert.deepStrictEqual(names(m.sortNode(d, 'manual')), [['Old', 'Beta'], ['z/b.md', 'a.md', 'old.md']]);
+  assert.deepStrictEqual(names(m.sortNode(d, 'name')), [['Beta', 'Old'], ['a.md', 'z/b.md', 'old.md']]);
+  // "Old" holds the newest pin, so it comes first; undated pins go last.
+  assert.deepStrictEqual(names(m.sortNode(d, 'added')), [['Old', 'Beta'], ['z/b.md', 'a.md', 'old.md']]);
+  const mt = { 'z/b.md': 1, 'a.md': 3, 'old.md': 2, 'in.md': 0 };
+  assert.deepStrictEqual(names(m.sortNode(d, 'modified', (p) => mt[p])), [['Old', 'Beta'], ['a.md', 'old.md', 'z/b.md']]);
+  assert.deepStrictEqual(d.pins, ['z/b.md', 'a.md', 'old.md'], 'stored order untouched');
 });

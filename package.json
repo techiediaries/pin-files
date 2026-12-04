@@ -1,62 +1,203 @@
 {
   "name": "pin-files",
   "displayName": "Pin Files",
-  "description": "Pin files and folders to a 'Pinned' view in the Explorer, sorted into your own folders and subfolders.",
-  "version": "0.1.0",
+  "description": "Pin files and folders to a 'Pinned' view in the Explorer, sorted into your own folders and subfolders, by name or date.",
+  "version": "0.2.0",
   "publisher": "techiediaries",
   "license": "MIT",
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["onStartupFinished"],
-  "scripts": { "test": "node --test test/pins-model.test.js" },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "scripts": {
+    "test": "node --test test/pins-model.test.js"
+  },
   "contributes": {
     "views": {
-      "explorer": [{ "id": "pinnedFiles", "name": "Pinned" }]
+      "explorer": [
+        {
+          "id": "pinnedFiles",
+          "name": "Pinned"
+        }
+      ]
     },
     "commands": [
-      { "command": "pinFiles.pin", "title": "Add to Pinned", "category": "Pin Files", "icon": "$(pin)" },
-      { "command": "pinFiles.pinToGroup", "title": "Add to Pinned Folder…", "category": "Pin Files" },
-      { "command": "pinFiles.unpin", "title": "Remove from Pinned", "category": "Pin Files", "icon": "$(pinned)" },
-      { "command": "pinFiles.moveToGroup", "title": "Move to Folder…", "category": "Pin Files" },
-      { "command": "pinFiles.newGroup", "title": "New Folder", "category": "Pin Files", "icon": "$(new-folder)" },
-      { "command": "pinFiles.renameGroup", "title": "Rename Folder", "category": "Pin Files", "icon": "$(edit)" },
-      { "command": "pinFiles.deleteGroup", "title": "Delete Folder", "category": "Pin Files", "icon": "$(trash)" },
-      { "command": "pinFiles.clear", "title": "Unpin All", "category": "Pin Files", "icon": "$(clear-all)" },
-      { "command": "pinFiles.reveal", "title": "Reveal in Explorer View", "category": "Pin Files" }
+      {
+        "command": "pinFiles.pin",
+        "title": "Add to Pinned",
+        "category": "Pin Files",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "pinFiles.pinToGroup",
+        "title": "Add to Pinned Folder…",
+        "category": "Pin Files"
+      },
+      {
+        "command": "pinFiles.unpin",
+        "title": "Remove from Pinned",
+        "category": "Pin Files",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "pinFiles.moveToGroup",
+        "title": "Move to Folder…",
+        "category": "Pin Files"
+      },
+      {
+        "command": "pinFiles.newGroup",
+        "title": "New Folder",
+        "category": "Pin Files",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "pinFiles.renameGroup",
+        "title": "Rename Folder",
+        "category": "Pin Files",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "pinFiles.deleteGroup",
+        "title": "Delete Folder",
+        "category": "Pin Files",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "pinFiles.sort",
+        "title": "Sort…",
+        "category": "Pin Files",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "pinFiles.clear",
+        "title": "Unpin All",
+        "category": "Pin Files",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "pinFiles.reveal",
+        "title": "Reveal in Explorer View",
+        "category": "Pin Files"
+      }
     ],
     "menus": {
       "explorer/context": [
-        { "command": "pinFiles.pin", "group": "navigation@0" },
-        { "command": "pinFiles.pinToGroup", "group": "navigation@0" }
+        {
+          "command": "pinFiles.pin",
+          "group": "navigation@0"
+        },
+        {
+          "command": "pinFiles.pinToGroup",
+          "group": "navigation@0"
+        }
       ],
       "editor/title/context": [
-        { "command": "pinFiles.pin", "group": "pin@1" },
-        { "command": "pinFiles.pinToGroup", "group": "pin@1" }
+        {
+          "command": "pinFiles.pin",
+          "group": "pin@1"
+        },
+        {
+          "command": "pinFiles.pinToGroup",
+          "group": "pin@1"
+        }
       ],
       "view/title": [
-        { "command": "pinFiles.newGroup", "when": "view == pinnedFiles", "group": "navigation@1" },
-        { "command": "pinFiles.clear", "when": "view == pinnedFiles", "group": "navigation@2" }
+        {
+          "command": "pinFiles.newGroup",
+          "when": "view == pinnedFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pinFiles.sort",
+          "when": "view == pinnedFiles",
+          "group": "navigation@2"
+        },
+        {
+          "command": "pinFiles.clear",
+          "when": "view == pinnedFiles",
+          "group": "navigation@3"
+        }
       ],
       "view/item/context": [
-        { "command": "pinFiles.unpin", "when": "view == pinnedFiles && viewItem == pinned", "group": "inline" },
-        { "command": "pinFiles.unpin", "when": "view == pinnedFiles && viewItem == pinned", "group": "pin@1" },
-        { "command": "pinFiles.moveToGroup", "when": "view == pinnedFiles && viewItem == pinned", "group": "pin@2" },
-        { "command": "pinFiles.pin", "when": "view == pinnedFiles && viewItem == child", "group": "pin@1" },
-        { "command": "pinFiles.pinToGroup", "when": "view == pinnedFiles && viewItem == child", "group": "pin@1" },
-        { "command": "pinFiles.reveal", "when": "view == pinnedFiles && viewItem != group", "group": "pin@3" },
-
-        { "command": "pinFiles.newGroup", "when": "view == pinnedFiles && viewItem == group", "group": "inline@1" },
-        { "command": "pinFiles.newGroup", "when": "view == pinnedFiles && viewItem == group", "group": "group@1" },
-        { "command": "pinFiles.renameGroup", "when": "view == pinnedFiles && viewItem == group", "group": "group@2" },
-        { "command": "pinFiles.moveToGroup", "when": "view == pinnedFiles && viewItem == group", "group": "group@3" },
-        { "command": "pinFiles.deleteGroup", "when": "view == pinnedFiles && viewItem == group", "group": "group@4" }
+        {
+          "command": "pinFiles.unpin",
+          "when": "view == pinnedFiles && viewItem == pinned",
+          "group": "inline"
+        },
+        {
+          "command": "pinFiles.unpin",
+          "when": "view == pinnedFiles && viewItem == pinned",
+          "group": "pin@1"
+        },
+        {
+          "command": "pinFiles.moveToGroup",
+          "when": "view == pinnedFiles && viewItem == pinned",
+          "group": "pin@2"
+        },
+        {
+          "command": "pinFiles.pin",
+          "when": "view == pinnedFiles && viewItem == child",
+          "group": "pin@1"
+        },
+        {
+          "command": "pinFiles.pinToGroup",
+          "when": "view == pinnedFiles && viewItem == child",
+          "group": "pin@1"
+        },
+        {
+          "command": "pinFiles.reveal",
+          "when": "view == pinnedFiles && viewItem != group",
+          "group": "pin@3"
+        },
+        {
+          "command": "pinFiles.newGroup",
+          "when": "view == pinnedFiles && viewItem == group",
+          "group": "inline@1"
+        },
+        {
+          "command": "pinFiles.newGroup",
+          "when": "view == pinnedFiles && viewItem == group",
+          "group": "group@1"
+        },
+        {
+          "command": "pinFiles.renameGroup",
+          "when": "view == pinnedFiles && viewItem == group",
+          "group": "group@2"
+        },
+        {
+          "command": "pinFiles.moveToGroup",
+          "when": "view == pinnedFiles && viewItem == group",
+          "group": "group@3"
+        },
+        {
+          "command": "pinFiles.deleteGroup",
+          "when": "view == pinnedFiles && viewItem == group",
+          "group": "group@4"
+        }
       ],
       "commandPalette": [
-        { "command": "pinFiles.reveal", "when": "false" },
-        { "command": "pinFiles.moveToGroup", "when": "false" },
-        { "command": "pinFiles.renameGroup", "when": "false" },
-        { "command": "pinFiles.deleteGroup", "when": "false" }
+        {
+          "command": "pinFiles.reveal",
+          "when": "false"
+        },
+        {
+          "command": "pinFiles.moveToGroup",
+          "when": "false"
+        },
+        {
+          "command": "pinFiles.renameGroup",
+          "when": "false"
+        },
+        {
+          "command": "pinFiles.deleteGroup",
+          "when": "false"
+        }
       ]
     }
   }

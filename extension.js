@@ -8,6 +8,13 @@ const model = require('./pins-model');
 const FILE = '.vscode/pinned.json';
 const KEY = 'pinFiles.items';
 const STATE_KEY = 'pinFiles.data';
+const SORT_KEY = 'pinFiles.sort';
+const SORT_LABELS = {
+  manual: 'Manual order',
+  name: 'Name',
+  added: 'Date pinned (newest first)',
+  modified: 'Date modified (newest first)',
+};
 const DND_MIME = 'application/vnd.code.tree.pinnedfiles';
 const { Directory } = vscode.FileType;
 
@@ -31,6 +38,20 @@ function toUri(entry) {
 }
 
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+// "today", "yesterday", "3 days ago", else a short date.
+function ago(ms) {
+  if (!ms) return '';
+  const day = 86400000;
+  const start = new Date().setHours(0, 0, 0, 0);
+  if (ms >= start) return 'today';
+  if (ms >= start - day) return 'yesterday';
+  const days = Math.ceil((start - ms) / day);
+  if (days < 7) return `${days} days ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const fmt = (ms) => (ms ? new Date(ms).toLocaleString() : 'unknown');
 
 function fileItem(uri, isDir, pin) {
   const item = new vscode.TreeItem(
@@ -68,6 +89,11 @@ class PinnedProvider {
     this.dragMimeTypes = ['text/uri-list'];
   }
 
+  sortMode() {
+    const m = this.state.get(SORT_KEY, 'manual');
+    return model.SORT_MODES.includes(m) ? m : 'manual';
+  }
+
   async read() {
     const r = root();
     if (!r) return model.normalize(this.state.get(STATE_KEY, { pins: this.state.get(KEY, []).map((p) => p.uri || p) }));
@@ -84,9 +110,7 @@ class PinnedProvider {
     if (!r) {
       await this.state.update(STATE_KEY, data);
     } else {
-      // Keep old files flat (no "groups" key) until a folder exists.
-      const out = data.groups.length ? data : { pins: data.pins };
-      const json = JSON.stringify(out, null, 2) + '\n';
+      const json = JSON.stringify(model.serialize(data), null, 2) + '\n';
       await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(r, FILE), Buffer.from(json, 'utf8'));
     }
     this.refresh();
@@ -127,20 +151,22 @@ class PinnedProvider {
     const groupPath = parent ? parent.groupPath : '';
     const node = model.findGroup(await this.read(), groupPath);
     if (!node) return [];
-    const groups = node.groups.map((g) => groupItem(g, groupPath ? `${groupPath}/${g.name}` : g.name));
-    const pins = await Promise.all(
-      node.pins.map(async (entry) => {
-        const uri = toUri(entry);
-        const pin = { group: groupPath, entry };
-        try {
-          return fileItem(uri, ((await vscode.workspace.fs.stat(uri)).type & Directory) !== 0, pin);
-        } catch {
-          const item = fileItem(uri, false, pin);
-          item.description = '(missing)';
-          return item;
-        }
-      })
-    );
+    const mode = this.sortMode();
+    // Modification times of every pin under this node (folders sort by their newest file).
+    const stats = await statAll(node);
+    const sorted = model.sortNode(node, mode, (e) => (stats.get(e) ? stats.get(e).mtime : 0));
+    const groups = sorted.groups.map((g) => groupItem(g, groupPath ? `${groupPath}/${g.name}` : g.name));
+    const pins = sorted.pins.map((entry) => {
+      const uri = toUri(entry);
+      const st = stats.get(entry);
+      const item = fileItem(uri, !!st && (st.type & Directory) !== 0, { group: groupPath, entry });
+      const pinned = Date.parse(node.added[entry] || '') || 0;
+      const date = mode === 'added' ? ago(pinned) : mode === 'modified' && st ? ago(st.mtime) : '';
+      if (!st) item.description = '(missing)';
+      else if (date) item.description = `${date} · ${item.description}`;
+      item.tooltip = `${uri.fsPath}\nPinned: ${fmt(pinned)}\nModified: ${st ? fmt(st.mtime) : '(missing)'}`;
+      return item;
+    });
     return [...groups, ...pins];
   }
 
@@ -180,6 +206,25 @@ class PinnedProvider {
       .map((s) => vscode.Uri.parse(s));
     if (uris.length) await this.change((data) => model.addPins(data, to, uris.map(toEntry), same));
   }
+}
+
+// entry -> FileStat (missing files are left out), for every pin in the node and its subfolders.
+async function statAll(node) {
+  const entries = [];
+  const walk = (n) => {
+    entries.push(...n.pins);
+    n.groups.forEach(walk);
+  };
+  walk(node);
+  const stats = new Map();
+  await Promise.all(
+    [...new Set(entries)].map(async (e) => {
+      try {
+        stats.set(e, await vscode.workspace.fs.stat(toUri(e)));
+      } catch {}
+    })
+  );
+  return stats;
 }
 
 // Commands get (clicked, selected[]) — either Uris (Explorer) or TreeItems (Pinned view).
@@ -247,6 +292,11 @@ function activate(context) {
     canSelectMany: true,
   });
   migrate(provider, context.workspaceState);
+  const showSort = () => {
+    const m = provider.sortMode();
+    view.description = m === 'manual' ? undefined : `by ${SORT_LABELS[m].replace(/ \(.*\)/, '').toLowerCase()}`;
+  };
+  showSort();
 
   let timer;
   const refreshSoon = () => {
@@ -256,7 +306,7 @@ function activate(context) {
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
   watcher.onDidCreate(refreshSoon);
   watcher.onDidDelete(refreshSoon);
-  watcher.onDidChange((uri) => uri.path.endsWith(FILE) && refreshSoon());
+  watcher.onDidChange((uri) => (uri.path.endsWith(FILE) || provider.sortMode() === 'modified') && refreshSoon());
 
   const cmd = (id, fn) => vscode.commands.registerCommand(id, fn);
 
@@ -330,6 +380,17 @@ function activate(context) {
       await provider.change((d) => {
         for (const p of paths.sort((a, b) => b.length - a.length)) if (model.findGroup(d, p)) model.removeGroup(d, p);
       });
+    }),
+    cmd('pinFiles.sort', async () => {
+      const current = provider.sortMode();
+      const picked = await vscode.window.showQuickPick(
+        model.SORT_MODES.map((m) => ({ label: SORT_LABELS[m], description: m === current ? '✓ current' : '', value: m })),
+        { title: 'Sort pins and folders', placeHolder: 'Folders are listed first, then pins' }
+      );
+      if (!picked) return;
+      await context.workspaceState.update(SORT_KEY, picked.value);
+      showSort();
+      provider.refresh();
     }),
     cmd('pinFiles.clear', async () => {
       const ok = await vscode.window.showWarningMessage('Remove all pins and folders?', { modal: true }, 'Unpin All');

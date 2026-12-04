@@ -89,8 +89,7 @@ function read(root) {
 
 function write(root, data) {
   fs.mkdirSync(path.join(root, '.vscode'), { recursive: true });
-  const out = data.groups.length ? data : { pins: data.pins }; // stay flat until a folder exists
-  fs.writeFileSync(path.join(root, FILE), JSON.stringify(out, null, 2) + '\n');
+  fs.writeFileSync(path.join(root, FILE), JSON.stringify(model.serialize(data), null, 2) + '\n');
 }
 
 // Same normalisation as the extension: workspace-relative with '/', else absolute.

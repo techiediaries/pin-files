@@ -18,6 +18,15 @@ only in the Pinned view; nothing moves on disk.
 - Pinned item → **Move to Folder…**. Unpin removes it from that folder only; the same file can be in several folders.
 - Drag and drop pins and folders between folders (drop on empty space = top level). Drag files from the Explorer onto a folder to pin them there.
 
+## Sort by name or date (0.2.0)
+
+Title bar → **Sort…**: Manual order, Name, Date pinned (newest first) or
+Date modified (newest first). Folders stay above pins; a folder takes the date
+of the newest pin inside, so the folder you used last comes first. In the date
+modes each pin shows "today", "yesterday", "3 days ago"…; hover shows both dates.
+The choice is kept per workspace. Pins made before 0.2.0 have no pinned date
+and sort last.
+
 Version `v1` (git tag) is the flat 0.0.3 before folders.
 
 ## Claude Code / MCP
@@ -27,7 +36,8 @@ things by editing it: `{ "pins": ["src/app.js", "docs"] }` (workspace-relative,
 or absolute for paths outside the workspace).
 
 With folders the file looks like
-`{ "pins": ["README.md"], "groups": [{ "name": "Docs", "pins": ["docs/a.md"], "groups": [] }] }`.
+`{ "pins": ["README.md"], "added": { "README.md": "<ISO date>" }, "groups": [{ "name": "Docs", "created": "<ISO date>", "pins": ["docs/a.md"] }] }`.
+`added` and `created` are optional.
 Old flat files still load.
 
 `mcp-server.js` is a dependency-free MCP server with `pin` / `unpin` (optional
