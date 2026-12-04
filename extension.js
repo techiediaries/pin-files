@@ -9,6 +9,7 @@ const FILE = '.vscode/pinned.json';
 const KEY = 'pinFiles.items';
 const STATE_KEY = 'pinFiles.data';
 const SORT_KEY = 'pinFiles.sort';
+const DEFAULTS_KEY = 'pinFiles.defaultsCreated';
 const SORT_LABELS = {
   manual: 'Manual order',
   name: 'Name',
@@ -137,6 +138,29 @@ class PinnedProvider {
   }
 
   async getChildren(parent) {
+    if (parent && parent.contextValue === 'dateRoot') {
+      return model.dateBuckets(await this.read()).map((b) => {
+        const item = new vscode.TreeItem(b.name, vscode.TreeItemCollapsibleState.Collapsed);
+        item.id = `date:${b.name}`;
+        item.bucket = b.name;
+        item.contextValue = 'dateBucket';
+        item.iconPath = new vscode.ThemeIcon('history');
+        item.description = String(b.pins.length);
+        return item;
+      });
+    }
+    if (parent && parent.contextValue === 'dateBucket') {
+      const bucket = model.dateBuckets(await this.read()).find((b) => b.name === parent.bucket);
+      if (!bucket) return [];
+      const stats = await statEntries(bucket.pins.map((p) => p.entry));
+      return bucket.pins.map((p) => {
+        const item = pinItem(p.entry, p.group, p.added, stats.get(p.entry), 'added');
+        item.id = `date:${parent.bucket}\u0000${item.id}`;
+        // Show which folder the pin lives in.
+        if (stats.get(p.entry)) item.description = `${ago(p.added) || 'no date'} · ${p.group || 'top level'}`;
+        return item;
+      });
+    }
     if (parent && parent.contextValue !== 'group') {
       try {
         const entries = await vscode.workspace.fs.readDirectory(parent.resourceUri);
@@ -149,25 +173,20 @@ class PinnedProvider {
       }
     }
     const groupPath = parent ? parent.groupPath : '';
-    const node = model.findGroup(await this.read(), groupPath);
+    const data = await this.read();
+    const node = model.findGroup(data, groupPath);
     if (!node) return [];
     const mode = this.sortMode();
     // Modification times of every pin under this node (folders sort by their newest file).
     const stats = await statAll(node);
     const sorted = model.sortNode(node, mode, (e) => (stats.get(e) ? stats.get(e).mtime : 0));
     const groups = sorted.groups.map((g) => groupItem(g, groupPath ? `${groupPath}/${g.name}` : g.name));
-    const pins = sorted.pins.map((entry) => {
-      const uri = toUri(entry);
-      const st = stats.get(entry);
-      const item = fileItem(uri, !!st && (st.type & Directory) !== 0, { group: groupPath, entry });
-      const pinned = Date.parse(node.added[entry] || '') || 0;
-      const date = mode === 'added' ? ago(pinned) : mode === 'modified' && st ? ago(st.mtime) : '';
-      if (!st) item.description = '(missing)';
-      else if (date) item.description = `${date} · ${item.description}`;
-      item.tooltip = `${uri.fsPath}\nPinned: ${fmt(pinned)}\nModified: ${st ? fmt(st.mtime) : '(missing)'}`;
-      return item;
-    });
-    return [...groups, ...pins];
+    const pins = sorted.pins.map((entry) =>
+      pinItem(entry, groupPath, Date.parse(node.added[entry] || '') || 0, stats.get(entry), mode)
+    );
+    // The virtual "By date" folder sits on top of the root when enabled and something is pinned.
+    const dated = !parent && config().get('dateFolders', true) && model.countPins(data) > 0;
+    return [...(dated ? [dateRootItem()] : []), ...groups, ...pins];
   }
 
   // --- drag and drop -------------------------------------------------------
@@ -208,6 +227,28 @@ class PinnedProvider {
   }
 }
 
+const config = () => vscode.workspace.getConfiguration('pinFiles');
+
+// A pinned file or folder. pinnedMs: when it was pinned (0 = unknown); st: FileStat or undefined (missing).
+function pinItem(entry, groupPath, pinnedMs, st, mode) {
+  const uri = toUri(entry);
+  const item = fileItem(uri, !!st && (st.type & Directory) !== 0, { group: groupPath, entry });
+  const date = mode === 'added' ? ago(pinnedMs) : mode === 'modified' && st ? ago(st.mtime) : '';
+  if (!st) item.description = '(missing)';
+  else if (date) item.description = `${date} · ${item.description}`;
+  item.tooltip = `${uri.fsPath}\nPinned: ${fmt(pinnedMs)}\nModified: ${st ? fmt(st.mtime) : '(missing)'}`;
+  return item;
+}
+
+function dateRootItem() {
+  const item = new vscode.TreeItem('By date', vscode.TreeItemCollapsibleState.Collapsed);
+  item.id = 'date:';
+  item.contextValue = 'dateRoot';
+  item.iconPath = new vscode.ThemeIcon('calendar');
+  item.tooltip = 'Every pin, grouped by when it was pinned (automatic)';
+  return item;
+}
+
 // entry -> FileStat (missing files are left out), for every pin in the node and its subfolders.
 async function statAll(node) {
   const entries = [];
@@ -216,6 +257,10 @@ async function statAll(node) {
     n.groups.forEach(walk);
   };
   walk(node);
+  return statEntries(entries);
+}
+
+async function statEntries(entries) {
   const stats = new Map();
   await Promise.all(
     [...new Set(entries)].map(async (e) => {
@@ -291,7 +336,18 @@ function activate(context) {
     dragAndDropController: provider,
     canSelectMany: true,
   });
-  migrate(provider, context.workspaceState);
+  // Starter folders: created once per workspace, the first time its Pinned view has no folders.
+  const defaultFolders = () => {
+    const list = config().get('defaultFolders', model.DEFAULT_FOLDERS);
+    return Array.isArray(list) ? list.filter((p) => typeof p === 'string') : model.DEFAULT_FOLDERS;
+  };
+  const autoDefaults = async () => {
+    if (!config().get('createDefaultFolders', true) || context.workspaceState.get(DEFAULTS_KEY)) return;
+    const data = await provider.read();
+    if (!data.groups.length && model.addDefaultFolders(data, defaultFolders())) await provider.write(data);
+    await context.workspaceState.update(DEFAULTS_KEY, true);
+  };
+  migrate(provider, context.workspaceState).then(autoDefaults, autoDefaults);
   const showSort = () => {
     const m = provider.sortMode();
     view.description = m === 'manual' ? undefined : `by ${SORT_LABELS[m].replace(/ \(.*\)/, '').toLowerCase()}`;
@@ -381,6 +437,12 @@ function activate(context) {
         for (const p of paths.sort((a, b) => b.length - a.length)) if (model.findGroup(d, p)) model.removeGroup(d, p);
       });
     }),
+    cmd('pinFiles.addDefaultFolders', async () => {
+      let n = 0;
+      await provider.change((d) => (n = model.addDefaultFolders(d, defaultFolders())));
+      vscode.window.showInformationMessage(n ? `Added ${n} default folder(s).` : 'The default folders are already there.');
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('pinFiles') && provider.refresh()),
     cmd('pinFiles.sort', async () => {
       const current = provider.sortMode();
       const picked = await vscode.window.showQuickPick(

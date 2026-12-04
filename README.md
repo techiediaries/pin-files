@@ -27,6 +27,18 @@ modes each pin shows "today", "yesterday", "3 days ago"…; hover shows both dat
 The choice is kept per workspace. Pins made before 0.2.0 have no pinned date
 and sort last.
 
+## Default folders and date folders (0.3.0)
+
+- **Default folders**: a workspace whose Pinned view has no folders gets
+  Docs, Code, Config and Notes, once. Change the list in Settings →
+  `pinFiles.defaultFolders` (subfolders: `Docs/API`); turn it off with
+  `pinFiles.createDefaultFolders`. The view's `…` menu → **Add Default Folders**
+  adds any that are missing.
+- **By date**: an automatic folder on top with every pin grouped into Today,
+  Yesterday, This week, This month and Older (by date pinned). Each pin shows the
+  folder it lives in; unpinning it there removes it from that folder. Turn it
+  off with `pinFiles.dateFolders`.
+
 Version `v1` (git tag) is the flat 0.0.3 before folders.
 
 ## Claude Code / MCP

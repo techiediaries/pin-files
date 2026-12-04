@@ -110,3 +110,42 @@ test('sortNode by name, date pinned and date modified', () => {
   assert.deepStrictEqual(names(m.sortNode(d, 'modified', (p) => mt[p])), [['Old', 'Beta'], ['a.md', 'old.md', 'z/b.md']]);
   assert.deepStrictEqual(d.pins, ['z/b.md', 'a.md', 'old.md'], 'stored order untouched');
 });
+
+test('dateBuckets sorts every pin of every folder by date pinned', () => {
+  const now = new Date(2026, 11, 10, 15, 0).getTime(); // 10 Dec 2026, 15:00 local
+  const at = (d, h = 12) => new Date(2026, 11, d, h).toISOString();
+  const d = m.normalize({
+    pins: ['today.md', 'nodate.md'],
+    added: { 'today.md': at(10, 9) },
+    groups: [
+      {
+        name: 'A',
+        pins: ['yest.md', 'week.md'],
+        added: { 'yest.md': at(9), 'week.md': at(5) },
+        groups: [{ name: 'B', pins: ['month.md', 'old.md'], added: { 'month.md': at(1), 'old.md': '2026-01-01T00:00:00Z' } }],
+      },
+    ],
+  });
+  const r = m.dateBuckets(d, now);
+  assert.deepStrictEqual(
+    r.map((b) => [b.name, b.pins.map((p) => `${p.group}:${p.entry}`)]),
+    [
+      ['Today', [':today.md']],
+      ['Yesterday', ['A:yest.md']],
+      ['This week', ['A:week.md']],
+      ['This month', ['A/B:month.md']],
+      ['Older', ['A/B:old.md', ':nodate.md']],
+    ]
+  );
+  assert.deepStrictEqual(m.dateBuckets(m.normalize({}), now), []);
+});
+
+test('addDefaultFolders creates only the missing ones, with subfolders', () => {
+  const d = m.normalize({ groups: [{ name: 'Docs', pins: ['x'] }] });
+  assert.strictEqual(m.addDefaultFolders(d), 3);
+  assert.deepStrictEqual(m.groupPaths(d), ['Docs', 'Code', 'Config', 'Notes']);
+  assert.deepStrictEqual(m.findGroup(d, 'Docs').pins, ['x']);
+  assert.strictEqual(m.addDefaultFolders(d), 0);
+  assert.strictEqual(m.addDefaultFolders(d, ['Docs/API', ' ', 'Work/Client']), 3);
+  assert.ok(m.findGroup(d, 'Work/Client'));
+});

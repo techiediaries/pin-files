@@ -1,8 +1,8 @@
 {
   "name": "pin-files",
   "displayName": "Pin Files",
-  "description": "Pin files and folders to a 'Pinned' view in the Explorer, sorted into your own folders and subfolders, by name or date.",
-  "version": "0.2.0",
+  "description": "Pin files and folders to a 'Pinned' view in the Explorer: your own folders and subfolders, default folders, automatic date folders, sort by name or date.",
+  "version": "0.3.0",
   "publisher": "techiediaries",
   "license": "MIT",
   "engines": {
@@ -69,6 +69,11 @@
         "icon": "$(trash)"
       },
       {
+        "command": "pinFiles.addDefaultFolders",
+        "title": "Add Default Folders",
+        "category": "Pin Files"
+      },
+      {
         "command": "pinFiles.sort",
         "title": "Sort…",
         "category": "Pin Files",
@@ -122,6 +127,11 @@
           "command": "pinFiles.clear",
           "when": "view == pinnedFiles",
           "group": "navigation@3"
+        },
+        {
+          "command": "pinFiles.addDefaultFolders",
+          "when": "view == pinnedFiles",
+          "group": "more@1"
         }
       ],
       "view/item/context": [
@@ -199,6 +209,34 @@
           "when": "false"
         }
       ]
+    },
+    "configuration": {
+      "title": "Pin Files",
+      "properties": {
+        "pinFiles.defaultFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Docs",
+            "Code",
+            "Config",
+            "Notes"
+          ],
+          "markdownDescription": "Folders created in the Pinned view of a workspace that has none yet (and by **Add Default Folders**). Use `/` for subfolders, e.g. `Docs/API`."
+        },
+        "pinFiles.createDefaultFolders": {
+          "type": "boolean",
+          "default": true,
+          "description": "Create the default folders automatically, once per workspace, when its Pinned view has no folders."
+        },
+        "pinFiles.dateFolders": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the automatic **By date** folder: every pin grouped into Today, Yesterday, This week, This month and Older (by date pinned)."
+        }
+      }
     }
   }
 }

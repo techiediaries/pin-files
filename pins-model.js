@@ -187,6 +187,40 @@ function sortNode(node, mode = 'manual', mtimeOf) {
   return { groups, pins };
 }
 
+// --- date folders (virtual, computed, never stored) --------------------------
+// Every pin of every folder, grouped by when it was pinned (local time).
+// Returns the non-empty buckets in order: [{ name, pins: [{ entry, group, added }] }], newest first.
+// Pins without a date (pinned before 0.2.0) go to "Older".
+const DATE_BUCKETS = ['Today', 'Yesterday', 'This week', 'This month', 'Older'];
+
+function dateBuckets(data, nowMs = Date.now()) {
+  const day = 86400000;
+  const today = new Date(nowMs).setHours(0, 0, 0, 0);
+  const limits = [today, today - day, today - 6 * day, today - 29 * day]; // Today .. This month
+  const buckets = DATE_BUCKETS.map((name) => ({ name, pins: [] }));
+  const walk = (node, groupPath) => {
+    for (const entry of node.pins) {
+      const added = Date.parse(node.added[entry] || '') || 0;
+      const i = limits.findIndex((l) => added >= l);
+      buckets[i < 0 ? 4 : i].pins.push({ entry, group: groupPath, added });
+    }
+    for (const g of node.groups) walk(g, groupPath ? `${groupPath}/${g.name}` : g.name);
+  };
+  walk(data, '');
+  for (const b of buckets) b.pins.sort((a, b2) => b2.added - a.added);
+  return buckets.filter((b) => b.pins.length);
+}
+
+// The built-in starter folders (the extension's pinFiles.defaultFolders setting overrides them).
+const DEFAULT_FOLDERS = ['Docs', 'Code', 'Config', 'Notes'];
+
+// Creates the given folder paths ("Docs", "Docs/API") that are missing. Returns how many were created.
+function addDefaultFolders(data, paths = DEFAULT_FOLDERS) {
+  const before = groupPaths(data).length;
+  for (const p of paths) if (splitPath(p).length) ensureGroup(data, p);
+  return groupPaths(data).length - before;
+}
+
 // What to write to disk: no empty "added" maps, and flat ({ pins }) until a folder exists.
 function serialize(data) {
   const node = (n) => ({
@@ -234,4 +268,8 @@ module.exports = {
   sortNode,
   serialize,
   SORT_MODES,
+  dateBuckets,
+  DATE_BUCKETS,
+  DEFAULT_FOLDERS,
+  addDefaultFolders,
 };
