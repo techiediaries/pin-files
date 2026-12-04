@@ -1,10 +1,14 @@
 const vscode = require('vscode');
 const path = require('path');
+const model = require('./pins-model');
 
 // Pins live in <workspace>/.vscode/pinned.json so other tools (e.g. the MCP server) can edit them.
-// Without an open folder, they fall back to workspaceState.
+// Without an open folder, they fall back to workspaceState (same JSON shape, entries are URIs).
+// Folders ("groups") are virtual: they exist only in this view. See pins-model.js for the shape.
 const FILE = '.vscode/pinned.json';
 const KEY = 'pinFiles.items';
+const STATE_KEY = 'pinFiles.data';
+const DND_MIME = 'application/vnd.code.tree.pinnedfiles';
 const { Directory } = vscode.FileType;
 
 function root() {
@@ -12,20 +16,46 @@ function root() {
   return folders && folders.length ? folders[0].uri : undefined;
 }
 
-function toEntry(uri, r) {
+function toEntry(uri) {
+  const r = root();
+  if (!r) return uri.toString();
   const rel = path.relative(r.fsPath, uri.fsPath);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return uri.fsPath;
   return rel.split(path.sep).join('/');
 }
 
-function makeItem(uri, isDir, pinned) {
+function toUri(entry) {
+  const r = root();
+  if (!r) return vscode.Uri.parse(entry);
+  return path.isAbsolute(entry) ? vscode.Uri.file(entry) : vscode.Uri.joinPath(r, entry);
+}
+
+const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+function fileItem(uri, isDir, pin) {
   const item = new vscode.TreeItem(
     uri,
     isDir ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None
   );
-  item.contextValue = pinned ? 'pinned' : 'child';
-  if (pinned) item.description = vscode.workspace.asRelativePath(vscode.Uri.joinPath(uri, '..'));
+  item.contextValue = pin ? 'pinned' : 'child';
+  if (pin) {
+    item.pin = pin; // { group: string, entry: string }
+    item.id = `pin:${pin.group}\u0000${pin.entry}`;
+    item.description = vscode.workspace.asRelativePath(vscode.Uri.joinPath(uri, '..'));
+  }
   if (!isDir) item.command = { command: 'vscode.open', title: 'Open', arguments: [uri] };
+  return item;
+}
+
+function groupItem(group, groupPath) {
+  const item = new vscode.TreeItem(group.name, vscode.TreeItemCollapsibleState.Expanded);
+  item.id = `group:${groupPath}`;
+  item.groupPath = groupPath;
+  item.contextValue = 'group';
+  item.iconPath = new vscode.ThemeIcon('folder');
+  const n = model.countPins(group);
+  item.description = n ? String(n) : '';
+  item.tooltip = groupPath;
   return item;
 }
 
@@ -34,45 +64,48 @@ class PinnedProvider {
     this.state = state;
     this._emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._emitter.event;
+    this.dropMimeTypes = [DND_MIME, 'text/uri-list'];
+    this.dragMimeTypes = ['text/uri-list'];
   }
 
-  async readPins() {
+  async read() {
     const r = root();
-    if (!r) return this.state.get(KEY, []).map((p) => vscode.Uri.parse(p.uri || p));
+    if (!r) return model.normalize(this.state.get(STATE_KEY, { pins: this.state.get(KEY, []).map((p) => p.uri || p) }));
     try {
       const raw = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(r, FILE));
-      const data = JSON.parse(Buffer.from(raw).toString('utf8'));
-      return (data.pins || []).map((p) => (path.isAbsolute(p) ? vscode.Uri.file(p) : vscode.Uri.joinPath(r, p)));
+      return model.normalize(JSON.parse(Buffer.from(raw).toString('utf8')));
     } catch {
-      return [];
+      return model.normalize({});
     }
   }
 
-  async writePins(uris) {
+  async write(data) {
     const r = root();
     if (!r) {
-      await this.state.update(KEY, uris.map((u) => u.toString()));
+      await this.state.update(STATE_KEY, data);
     } else {
-      const json = JSON.stringify({ pins: uris.map((u) => toEntry(u, r)) }, null, 2) + '\n';
+      // Keep old files flat (no "groups" key) until a folder exists.
+      const out = data.groups.length ? data : { pins: data.pins };
+      const json = JSON.stringify(out, null, 2) + '\n';
       await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(r, FILE), Buffer.from(json, 'utf8'));
     }
     this.refresh();
   }
 
+  // Read, apply fn(data), write. Errors from the model become a message.
+  async change(fn) {
+    const data = await this.read();
+    try {
+      fn(data);
+    } catch (e) {
+      vscode.window.showErrorMessage(String(e.message || e));
+      return;
+    }
+    await this.write(data);
+  }
+
   refresh() {
     this._emitter.fire();
-  }
-
-  async pin(uris) {
-    const pins = await this.readPins();
-    const keys = new Set(pins.map((u) => u.toString()));
-    for (const uri of uris) if (!keys.has(uri.toString())) pins.push(uri);
-    await this.writePins(pins);
-  }
-
-  async unpin(uris) {
-    const keys = new Set(uris.map((u) => u.toString()));
-    await this.writePins((await this.readPins()).filter((u) => !keys.has(u.toString())));
   }
 
   getTreeItem(item) {
@@ -80,38 +113,115 @@ class PinnedProvider {
   }
 
   async getChildren(parent) {
-    if (!parent) {
-      const pins = await this.readPins();
-      return Promise.all(
-        pins.map(async (uri) => {
-          try {
-            return makeItem(uri, ((await vscode.workspace.fs.stat(uri)).type & Directory) !== 0, true);
-          } catch {
-            const item = makeItem(uri, false, true);
-            item.description = '(missing)';
-            return item;
-          }
-        })
-      );
+    if (parent && parent.contextValue !== 'group') {
+      try {
+        const entries = await vscode.workspace.fs.readDirectory(parent.resourceUri);
+        entries.sort(([a, ta], [b, tb]) => (tb & Directory) - (ta & Directory) || a.localeCompare(b));
+        return entries.map(([name, type]) =>
+          fileItem(vscode.Uri.joinPath(parent.resourceUri, name), (type & Directory) !== 0, null)
+        );
+      } catch {
+        return [];
+      }
     }
-    try {
-      const entries = await vscode.workspace.fs.readDirectory(parent.resourceUri);
-      entries.sort(([a, ta], [b, tb]) => (tb & Directory) - (ta & Directory) || a.localeCompare(b));
-      return entries.map(([name, type]) =>
-        makeItem(vscode.Uri.joinPath(parent.resourceUri, name), (type & Directory) !== 0, false)
-      );
-    } catch {
-      return [];
+    const groupPath = parent ? parent.groupPath : '';
+    const node = model.findGroup(await this.read(), groupPath);
+    if (!node) return [];
+    const groups = node.groups.map((g) => groupItem(g, groupPath ? `${groupPath}/${g.name}` : g.name));
+    const pins = await Promise.all(
+      node.pins.map(async (entry) => {
+        const uri = toUri(entry);
+        const pin = { group: groupPath, entry };
+        try {
+          return fileItem(uri, ((await vscode.workspace.fs.stat(uri)).type & Directory) !== 0, pin);
+        } catch {
+          const item = fileItem(uri, false, pin);
+          item.description = '(missing)';
+          return item;
+        }
+      })
+    );
+    return [...groups, ...pins];
+  }
+
+  // --- drag and drop -------------------------------------------------------
+  handleDrag(items, dataTransfer) {
+    const own = items
+      .filter((i) => i.pin || i.groupPath)
+      .map((i) => (i.pin ? { pin: i.pin } : { group: i.groupPath }));
+    if (own.length) dataTransfer.set(DND_MIME, new vscode.DataTransferItem(own));
+    const uris = items.filter((i) => i.resourceUri).map((i) => i.resourceUri.toString());
+    if (uris.length) dataTransfer.set('text/uri-list', new vscode.DataTransferItem(uris.join('\r\n')));
+  }
+
+  async handleDrop(target, dataTransfer) {
+    // Target folder: a group, the group of a pinned item, or the root.
+    const to = !target ? '' : target.groupPath || (target.pin ? target.pin.group : null);
+    if (to === null) return; // dropped on a file inside a pinned folder
+    const own = dataTransfer.get(DND_MIME);
+    if (own) {
+      const moved = own.value;
+      return this.change((data) => {
+        // Move groups deepest first, so moving a parent and child together still works.
+        for (const m of moved.filter((x) => x.group).sort((a, b) => b.group.length - a.group.length)) {
+          if (model.findGroup(data, m.group)) model.moveGroup(data, m.group, to);
+        }
+        for (const m of moved.filter((x) => x.pin)) {
+          if (m.pin.group !== to) model.movePins(data, m.pin.group, to, [m.pin.entry], same);
+        }
+      });
     }
+    const list = dataTransfer.get('text/uri-list');
+    if (!list) return;
+    const uris = (await list.asString())
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('#'))
+      .map((s) => vscode.Uri.parse(s));
+    if (uris.length) await this.change((data) => model.addPins(data, to, uris.map(toEntry), same));
   }
 }
 
 // Commands get (clicked, selected[]) — either Uris (Explorer) or TreeItems (Pinned view).
-function targets(clicked, selected) {
-  const list = selected && selected.length ? selected : clicked ? [clicked] : [];
-  const uris = list.map((x) => x.resourceUri || x).filter((x) => x instanceof vscode.Uri);
+function selection(clicked, selected) {
+  return selected && selected.length ? selected : clicked ? [clicked] : [];
+}
+
+function targetUris(clicked, selected) {
+  const uris = selection(clicked, selected)
+    .map((x) => x.resourceUri || x)
+    .filter((x) => x instanceof vscode.Uri);
   if (!uris.length && vscode.window.activeTextEditor) uris.push(vscode.window.activeTextEditor.document.uri);
   return uris;
+}
+
+const NEW_FOLDER = '$(new-folder) New folder…';
+
+// Pick an existing folder (or the root, or a new one). Returns a group path, or undefined if cancelled.
+async function pickGroup(provider, { title, includeRoot }) {
+  const paths = model.groupPaths(await provider.read());
+  const items = [
+    { label: NEW_FOLDER, value: null },
+    ...(includeRoot ? [{ label: '$(root-folder) (top level)', value: '' }] : []),
+    ...paths.map((p) => ({ label: `$(folder) ${p}`, value: p })),
+  ];
+  const picked = await vscode.window.showQuickPick(items, { title, placeHolder: 'Choose a folder' });
+  if (!picked) return undefined;
+  if (picked.value !== null) return picked.value;
+  const name = await vscode.window.showInputBox({
+    title: 'New folder',
+    prompt: 'Folder path — use "/" for subfolders, e.g. Docs/API',
+    validateInput: (v) => (v.trim() ? null : 'Enter a name'),
+  });
+  return name ? model.splitPath(name).join('/') : undefined;
+}
+
+async function askName(title, value) {
+  return vscode.window.showInputBox({
+    title,
+    value,
+    validateInput: (v) => (!v.trim() ? 'Enter a name' : v.includes('/') ? 'No "/" in a folder name' : null),
+  });
 }
 
 // One-time move of pins saved by 0.0.1/0.0.2 (workspaceState) into pinned.json.
@@ -122,14 +232,20 @@ async function migrate(provider, state) {
   try {
     await vscode.workspace.fs.stat(vscode.Uri.joinPath(r, FILE));
   } catch {
-    await provider.writePins(old.map((p) => vscode.Uri.parse(p.uri || p)));
+    const data = model.normalize({});
+    model.addPins(data, '', old.map((p) => toEntry(vscode.Uri.parse(p.uri || p))), same);
+    await provider.write(data);
   }
   await state.update(KEY, undefined);
 }
 
 function activate(context) {
   const provider = new PinnedProvider(context.workspaceState);
-  const view = vscode.window.createTreeView('pinnedFiles', { treeDataProvider: provider, canSelectMany: true });
+  const view = vscode.window.createTreeView('pinnedFiles', {
+    treeDataProvider: provider,
+    dragAndDropController: provider,
+    canSelectMany: true,
+  });
   migrate(provider, context.workspaceState);
 
   let timer;
@@ -142,14 +258,84 @@ function activate(context) {
   watcher.onDidDelete(refreshSoon);
   watcher.onDidChange((uri) => uri.path.endsWith(FILE) && refreshSoon());
 
+  const cmd = (id, fn) => vscode.commands.registerCommand(id, fn);
+
   context.subscriptions.push(
     view,
     watcher,
     vscode.workspace.onDidChangeWorkspaceFolders(refreshSoon),
-    vscode.commands.registerCommand('pinFiles.pin', (c, s) => provider.pin(targets(c, s))),
-    vscode.commands.registerCommand('pinFiles.unpin', (c, s) => provider.unpin(targets(c, s))),
-    vscode.commands.registerCommand('pinFiles.clear', () => provider.writePins([])),
-    vscode.commands.registerCommand('pinFiles.reveal', (c) => vscode.commands.executeCommand('revealInExplorer', c.resourceUri || c))
+
+    // Pin to the top level, or into the clicked folder when run from a folder in the view.
+    cmd('pinFiles.pin', (c, s) => {
+      const group = c && c.groupPath ? c.groupPath : '';
+      const uris = targetUris(c && c.groupPath ? undefined : c, s && s.filter((x) => !x.groupPath));
+      return provider.change((d) => model.addPins(d, group, uris.map(toEntry), same));
+    }),
+    cmd('pinFiles.pinToGroup', async (c, s) => {
+      const uris = targetUris(c, s);
+      const group = await pickGroup(provider, { title: 'Add to Pinned folder' });
+      if (group === undefined) return;
+      await provider.change((d) => model.addPins(d, group, uris.map(toEntry), same));
+    }),
+    // Unpin removes the pin from its own folder only.
+    cmd('pinFiles.unpin', (c, s) => {
+      const items = selection(c, s);
+      const pins = items.filter((x) => x.pin).map((x) => x.pin);
+      return provider.change((d) => {
+        if (pins.length) {
+          for (const p of pins) model.removePins(d, p.group, [p.entry], same);
+        } else {
+          // From the Explorer / command palette: unpin the file everywhere.
+          const entries = targetUris(c, s).map(toEntry);
+          for (const g of ['', ...model.groupPaths(d)]) model.removePins(d, g, entries, same);
+        }
+      });
+    }),
+    cmd('pinFiles.moveToGroup', async (c, s) => {
+      const items = selection(c, s).filter((x) => x.pin || x.groupPath);
+      if (!items.length) return;
+      const to = await pickGroup(provider, { title: 'Move to folder', includeRoot: true });
+      if (to === undefined) return;
+      await provider.change((d) => {
+        model.ensureGroup(d, to);
+        for (const g of items.filter((x) => x.groupPath).map((x) => x.groupPath).sort((a, b) => b.length - a.length)) {
+          model.moveGroup(d, g, to);
+        }
+        for (const p of items.filter((x) => x.pin).map((x) => x.pin)) {
+          if (p.group !== to) model.movePins(d, p.group, to, [p.entry], same);
+        }
+      });
+    }),
+    cmd('pinFiles.newGroup', async (c) => {
+      const parent = c && c.groupPath ? c.groupPath : '';
+      const name = await askName(parent ? `New subfolder in ${parent}` : 'New folder');
+      if (name) await provider.change((d) => model.addGroup(d, parent, name));
+    }),
+    cmd('pinFiles.renameGroup', async (c) => {
+      if (!c || !c.groupPath) return;
+      const name = await askName('Rename folder', c.label);
+      if (name) await provider.change((d) => model.renameGroup(d, c.groupPath, name));
+    }),
+    cmd('pinFiles.deleteGroup', async (c, s) => {
+      const paths = selection(c, s)
+        .filter((x) => x.groupPath)
+        .map((x) => x.groupPath);
+      if (!paths.length) return;
+      const ok = await vscode.window.showWarningMessage(
+        `Delete ${paths.length === 1 ? `folder "${paths[0]}"` : `${paths.length} folders`} and the pins inside? Files on disk are not touched.`,
+        { modal: true },
+        'Delete'
+      );
+      if (ok !== 'Delete') return;
+      await provider.change((d) => {
+        for (const p of paths.sort((a, b) => b.length - a.length)) if (model.findGroup(d, p)) model.removeGroup(d, p);
+      });
+    }),
+    cmd('pinFiles.clear', async () => {
+      const ok = await vscode.window.showWarningMessage('Remove all pins and folders?', { modal: true }, 'Unpin All');
+      if (ok === 'Unpin All') await provider.write(model.normalize({}));
+    }),
+    cmd('pinFiles.reveal', (c) => vscode.commands.executeCommand('revealInExplorer', c.resourceUri || c))
   );
 }
 
