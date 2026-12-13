@@ -2,8 +2,8 @@
   "name": "pin-files",
   "displayName": "Pin Files Organizer",
   "description": "Pin files and folders to a Pinned view in the Explorer, organize them in your own folders, sort by name or date, and let Claude organize them through MCP.",
-  "version": "0.6.0",
-  "publisher": "techiediaries",
+  "version": "0.6.1",
+  "publisher": "AhmedBouchefra",
   "license": "MIT",
   "icon": "images/icon.png",
   "galleryBanner": {

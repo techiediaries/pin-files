@@ -2,6 +2,13 @@
 
 All notable changes to Pin Files Organizer. Each version has a git tag.
 
+## 0.6.1 — 2026-12-13
+
+- Publisher is now **AhmedBouchefra** (the Marketplace publisher ID), so the
+  extension id is `AhmedBouchefra.pin-files`. First Marketplace release.
+  If you installed an earlier .vsix (`techiediaries.pin-files`), uninstall it:
+  your pins are kept, they live in `.vscode/pinned.json`.
+
 ## 0.6.0 — 2026-12-13
 
 - **Copy MCP Setup Command** (title bar `…` menu): copies the `claude mcp add …`
@@ -9,8 +16,8 @@ All notable changes to Pin Files Organizer. Each version has a git tag.
   a copy of the MCP server in its global storage, so the path survives updates.
 - Ready for the Marketplace: icon, full MIT license, changelog, contributing
   guide, repository links. Display name is now **Pin Files Organizer** (the name
-  "Pin Files" is taken on the Marketplace); the extension id stays
-  `techiediaries.pin-files`.
+  "Pin Files" is taken on the Marketplace); the extension id was
+  `techiediaries.pin-files` until 0.6.1.
 
 ## 0.5.0 — 2026-12-04
 

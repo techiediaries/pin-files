@@ -15,7 +15,7 @@ Click the **ⓘ** button in the Pinned view's title bar to open this guide.
 ## Install
 
 - **Marketplace**: search for *Pin Files Organizer* in the Extensions view, or
-  `code --install-extension techiediaries.pin-files`.
+  `code --install-extension AhmedBouchefra.pin-files`.
 - **From a .vsix**: download it from the GitHub releases, then Extensions view →
   `…` → **Install from VSIX…** (or `code --install-extension pin-files-<version>.vsix`).
 
@@ -102,7 +102,7 @@ on your PATH.
 **Set it up:** Pinned view title bar → `…` → **Copy MCP Setup Command**, then
 paste the copied command in a terminal. It looks like:
 
-    claude mcp add pin-files -s user -- node "<VS Code global storage>/techiediaries.pin-files/mcp/mcp-server.js"
+    claude mcp add pin-files -s user -- node "<VS Code global storage>/ahmedbouchefra.pin-files/mcp/mcp-server.js"
 
 The extension keeps that copy of the server up to date on every start, so the
 path does not change when the extension updates. For other MCP clients, pick

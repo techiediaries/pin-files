@@ -34,7 +34,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node mcp-server.js
 1. Bump `version` in `package.json`, add a section to `CHANGELOG.md`.
 2. `npm test`, then build and try the `.vsix`.
 3. Commit, tag `v<version>`, push the commit and the tag.
-4. `npx @vscode/vsce publish` (needs a Marketplace token for the `techiediaries` publisher).
+4. `npx @vscode/vsce publish` (needs a Marketplace token for the `AhmedBouchefra` publisher).
 
 ## Rules of thumb
 
