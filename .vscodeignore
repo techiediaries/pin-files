@@ -6,3 +6,4 @@ images/*.svg
 *.vsix
 .gitignore
 .gitattributes
+TODO.md
