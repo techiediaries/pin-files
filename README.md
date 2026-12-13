@@ -1,10 +1,25 @@
-# Pin Files
+# Pin Files Organizer
 
 Keep the files and folders you use most in a **Pinned** view in the Explorer
 sidebar, sorted into your own folders, by name or by date. Claude (or any MCP
 client) can list your pins and organize them for you.
 
+- Pin files and folders from anywhere, even outside the workspace.
+- Your own folders and subfolders, drag and drop, default folders.
+- Sort by name, date pinned or date modified; an automatic **By date** folder.
+- A built-in MCP server: ask Claude to "organize my pins by project type".
+- No dependencies, no telemetry. Pins are saved in `.vscode/pinned.json`.
+
 Click the **ⓘ** button in the Pinned view's title bar to open this guide.
+
+## Install
+
+- **Marketplace**: search for *Pin Files Organizer* in the Extensions view, or
+  `code --install-extension techiediaries.pin-files`.
+- **From a .vsix**: download it from the GitHub releases, then Extensions view →
+  `…` → **Install from VSIX…** (or `code --install-extension pin-files-<version>.vsix`).
+
+The **Pinned** view appears in the Explorer sidebar. Requires VS Code 1.80 or later.
 
 ---
 
@@ -80,10 +95,21 @@ Pins made before version 0.2.0 have no pinned date: they sort last and go to
 
 ## 5. Claude and other MCP clients
 
-`mcp-server.js` is a dependency-free MCP server that edits the same file the
-view shows, so changes appear at once. Add it to Claude Code:
+The extension ships a dependency-free MCP server that edits the same file the
+view shows, so changes appear at once. It needs [Node.js](https://nodejs.org)
+on your PATH.
 
-    claude mcp add pin-files -s user -- node /path/to/pin-files/mcp-server.js
+**Set it up:** Pinned view title bar → `…` → **Copy MCP Setup Command**, then
+paste the copied command in a terminal. It looks like:
+
+    claude mcp add pin-files -s user -- node "<VS Code global storage>/techiediaries.pin-files/mcp/mcp-server.js"
+
+The extension keeps that copy of the server up to date on every start, so the
+path does not change when the extension updates. For other MCP clients, pick
+**Copy JSON instead** in the same message to get an `mcpServers` block.
+
+From a clone of this repository you can also point at it directly:
+`claude mcp add pin-files -s user -- node /path/to/pin-files/mcp-server.js`.
 
 Every tool takes an optional `workspace` (the folder open in VS Code; default:
 the current project).
@@ -145,19 +171,15 @@ Paths are workspace-relative with `/`, or absolute outside the workspace.
 `added`, `created` and `groups` are optional; the original flat
 `{ "pins": [...] }` still loads.
 
-## Development
+## Privacy
 
-- `npm test`: tests for the shared model `pins-model.js` (used by both the
-  extension and the MCP server).
-- Build: `npx @vscode/vsce package`, then `code --install-extension pin-files-<version>.vsix`.
+Pin Files Organizer collects nothing and sends nothing anywhere. Everything
+stays in `.vscode/pinned.json` and VS Code's local storage. The MCP server
+runs on your machine and reads only file names and dates, never contents.
 
-## Versions
+## Contributing, changes, license
 
-| Version | Git tag | What came |
-|---|---|---|
-| 0.0.3 | `v1` | Flat list of pins, MCP server. |
-| 0.1.0 | `v0.1.0` | Folders and subfolders, drag and drop. |
-| 0.2.0 | `v0.2.0` | Sort by name, date pinned, date modified. |
-| 0.3.0 | `v0.3.0` | Default folders, automatic "By date" folder. |
-| 0.4.0 | `v0.4.0` | MCP `organize`, JSON list, batch `move`. |
-| 0.5.0 | — | This guide, ⓘ button in the view. |
+- [CONTRIBUTING.md](CONTRIBUTING.md): how the code is laid out, tests, releases.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version.
+- Issues and ideas: [GitHub issues](https://github.com/techiediaries/pin-files/issues).
+- [MIT license](LICENSE).

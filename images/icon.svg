@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Pin Files icon: a folder with a push pin. Source of images/icon.png (rendered at 128x128). -->
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#1F4E8C"/>
+  <!-- folder -->
+  <path d="M22 44 h28 l8 9 h48 a6 6 0 0 1 6 6 v41 a6 6 0 0 1 -6 6 H22 a6 6 0 0 1 -6 -6 V50 a6 6 0 0 1 6 -6 z" fill="#F2C14E"/>
+  <path d="M16 62 h96 v38 a6 6 0 0 1 -6 6 H22 a6 6 0 0 1 -6 -6 z" fill="#F7D57A"/>
+  <!-- push pin, tilted -->
+  <g transform="rotate(35 84 40)">
+    <rect x="72" y="10" width="24" height="9" rx="3" fill="#E5484D"/>
+    <path d="M76 19 h16 l3 20 h-22 z" fill="#E5484D"/>
+    <rect x="66" y="38" width="36" height="8" rx="4" fill="#C9363B"/>
+    <path d="M82 46 h4 l-2 26 z" fill="#E8EDF5"/>
+  </g>
+</svg>

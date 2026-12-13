@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
+const fs = require('fs');
 const model = require('./pins-model');
 
 // Pins live in <workspace>/.vscode/pinned.json so other tools (e.g. the MCP server) can edit them.
@@ -329,7 +330,23 @@ async function migrate(provider, state) {
   await state.update(KEY, undefined);
 }
 
+// The installed extension folder changes name with every version, so the MCP server is copied to
+// a stable place (the extension's global storage) and MCP clients point there. Refreshed on each start.
+const MCP_FILES = ['mcp-server.js', 'pins-model.js', 'package.json'];
+
+function installMcpServer(context) {
+  const dir = path.join(context.globalStorageUri.fsPath, 'mcp');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of MCP_FILES) fs.copyFileSync(path.join(context.extensionPath, f), path.join(dir, f));
+  return path.join(dir, 'mcp-server.js');
+}
+
 function activate(context) {
+  try {
+    installMcpServer(context);
+  } catch (e) {
+    console.error('Pin Files: could not copy the MCP server', e);
+  }
   const provider = new PinnedProvider(context.workspaceState);
   const view = vscode.window.createTreeView('pinnedFiles', {
     treeDataProvider: provider,
@@ -438,6 +455,27 @@ function activate(context) {
       });
     }),
     // ⓘ button: open the bundled README as a rendered guide (plain text if the Markdown preview is unavailable).
+    // Copies the command that adds the MCP server to Claude Code (or a JSON config for other clients).
+    cmd('pinFiles.copyMcpSetup', async () => {
+      let server;
+      try {
+        server = installMcpServer(context);
+      } catch (e) {
+        return vscode.window.showErrorMessage(`Pin Files: could not set up the MCP server: ${e.message}`);
+      }
+      const cli = `claude mcp add pin-files -s user -- node "${server}"`;
+      await vscode.env.clipboard.writeText(cli);
+      const json = 'Copy JSON instead';
+      const pick = await vscode.window.showInformationMessage(
+        'Copied the Claude Code command that adds the Pin Files MCP server. Paste it in a terminal (needs Node.js).',
+        json
+      );
+      if (pick === json) {
+        const config = { mcpServers: { 'pin-files': { command: 'node', args: [server] } } };
+        await vscode.env.clipboard.writeText(JSON.stringify(config, null, 2));
+        vscode.window.showInformationMessage('Copied an mcpServers JSON block for other MCP clients.');
+      }
+    }),
     cmd('pinFiles.help', async () => {
       const files = await vscode.workspace.fs.readDirectory(context.extensionUri);
       const readme = files.find(([n]) => /^readme\.md$/i.test(n));

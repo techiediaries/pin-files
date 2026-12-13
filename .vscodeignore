@@ -1,4 +1,8 @@
 .vscode/**
 test/**
 PLAN-*.md
+CONTRIBUTING.md
+images/*.svg
 *.vsix
+.gitignore
+.gitattributes

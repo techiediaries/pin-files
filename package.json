@@ -1,10 +1,35 @@
 {
   "name": "pin-files",
-  "displayName": "Pin Files",
-  "description": "Pin files and folders to a 'Pinned' view in the Explorer: your own folders and subfolders, default folders, automatic date folders, sort by name or date.",
-  "version": "0.5.0",
+  "displayName": "Pin Files Organizer",
+  "description": "Pin files and folders to a Pinned view in the Explorer, organize them in your own folders, sort by name or date, and let Claude organize them through MCP.",
+  "version": "0.6.0",
   "publisher": "techiediaries",
   "license": "MIT",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#1F4E8C",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/techiediaries/pin-files.git"
+  },
+  "homepage": "https://github.com/techiediaries/pin-files#readme",
+  "bugs": {
+    "url": "https://github.com/techiediaries/pin-files/issues"
+  },
+  "keywords": [
+    "pin",
+    "pinned",
+    "bookmark",
+    "favorites",
+    "files",
+    "folders",
+    "explorer",
+    "organize",
+    "mcp",
+    "claude"
+  ],
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -91,6 +116,12 @@
         "category": "Pin Files"
       },
       {
+        "command": "pinFiles.copyMcpSetup",
+        "title": "Copy MCP Setup Command",
+        "category": "Pin Files",
+        "icon": "$(copy)"
+      },
+      {
         "command": "pinFiles.help",
         "title": "Guide",
         "category": "Pin Files",
@@ -143,6 +174,11 @@
           "command": "pinFiles.help",
           "when": "view == pinnedFiles",
           "group": "navigation@9"
+        },
+        {
+          "command": "pinFiles.copyMcpSetup",
+          "when": "view == pinnedFiles",
+          "group": "more@2"
         }
       ],
       "view/item/context": [
