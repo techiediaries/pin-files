@@ -7,3 +7,4 @@ images/*.svg
 .gitignore
 .gitattributes
 TODO.md
+SESSION-CONTINUITY.md
