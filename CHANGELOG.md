@@ -2,6 +2,15 @@
 
 All notable changes to Pin Files Organizer. Each version has a git tag.
 
+## 0.7.0 — 2026-12-17
+
+### Added
+
+- **Search Pins** (🔍 in the Pinned view's title bar, `Shift+Alt+P`): find any pin or
+  folder by name, folder or path and open it.
+- **Filter** the view to the matching pins (first line of the search, or pick a
+  folder); **✕** in the title bar clears it.
+
 ## 0.6.1 — 2026-12-13
 
 - Publisher is now **AhmedBouchefra** (the Marketplace publisher ID), so the
