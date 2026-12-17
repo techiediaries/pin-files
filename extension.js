@@ -174,7 +174,9 @@ class PinnedProvider {
       }
     }
     const groupPath = parent ? parent.groupPath : '';
-    const data = await this.read();
+    // While a filter is on, the view shows only matching pins and the folders that hold them.
+    const full = await this.read();
+    const data = this.filter ? model.filterData(full, this.filter) : full;
     const node = model.findGroup(data, groupPath);
     if (!node) return [];
     const mode = this.sortMode();
@@ -186,7 +188,7 @@ class PinnedProvider {
       pinItem(entry, groupPath, Date.parse(node.added[entry] || '') || 0, stats.get(entry), mode)
     );
     // The virtual "By date" folder sits on top of the root when enabled and something is pinned.
-    const dated = !parent && config().get('dateFolders', true) && model.countPins(data) > 0;
+    const dated = !parent && !this.filter && config().get('dateFolders', true) && model.countPins(data) > 0;
     return [...(dated ? [dateRootItem()] : []), ...groups, ...pins];
   }
 
@@ -371,6 +373,63 @@ function activate(context) {
   };
   showSort();
 
+  // --- search and filter ---------------------------------------------------
+  provider.filter = '';
+  const setFilter = async (text) => {
+    provider.filter = String(text || '').trim();
+    await vscode.commands.executeCommand('setContext', 'pinFiles.filtering', !!provider.filter);
+    if (provider.filter) {
+      const n = model.countPins(model.filterData(await provider.read(), provider.filter));
+      view.message = `Filter: "${provider.filter}" — ${n} pin${n === 1 ? '' : 's'}. Clear it with ✕ in the title bar.`;
+    } else {
+      view.message = undefined;
+    }
+    provider.refresh();
+  };
+
+  // One search box over every pin and folder: pick a pin to open it, a folder or the first
+  // line to filter the view.
+  const search = async () => {
+    const data = await provider.read();
+    const pins = model.allPins(data).map((p) => ({
+      label: `$(file) ${path.basename(p.entry)}`,
+      description: p.group || 'top level',
+      detail: p.entry,
+      pin: p,
+    }));
+    const folders = model.groupPaths(data).map((g) => ({ label: `$(folder) ${g}`, description: 'folder', folder: g }));
+    const qp = vscode.window.createQuickPick();
+    qp.title = 'Search pins';
+    qp.placeholder = 'Type to search pins and folders — Enter on the first line filters the view';
+    qp.matchOnDescription = true;
+    qp.matchOnDetail = true;
+    qp.value = provider.filter;
+    const filterLine = (v) => ({ label: `$(filter) Filter the view by "${v}"`, alwaysShow: true, filterText: v });
+    const update = () => {
+      const v = qp.value.trim();
+      qp.items = [...(v ? [filterLine(v)] : []), ...pins, ...folders];
+    };
+    update();
+    qp.onDidChangeValue(update);
+    qp.onDidAccept(async () => {
+      const it = qp.selectedItems[0];
+      qp.hide();
+      if (!it) return;
+      if (it.filterText !== undefined) return setFilter(it.filterText);
+      if (it.folder) return setFilter(it.folder);
+      const uri = toUri(it.pin.entry);
+      try {
+        const st = await vscode.workspace.fs.stat(uri);
+        if (st.type & Directory) await vscode.commands.executeCommand('revealInExplorer', uri);
+        else await vscode.commands.executeCommand('vscode.open', uri);
+      } catch {
+        vscode.window.showWarningMessage(`Pin Files: not found: ${it.pin.entry}`);
+      }
+    });
+    qp.onDidHide(() => qp.dispose());
+    qp.show();
+  };
+
   let timer;
   const refreshSoon = () => {
     clearTimeout(timer);
@@ -493,6 +552,8 @@ function activate(context) {
       vscode.window.showInformationMessage(n ? `Added ${n} default folder(s).` : 'The default folders are already there.');
     }),
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('pinFiles') && provider.refresh()),
+    cmd('pinFiles.search', search),
+    cmd('pinFiles.clearFilter', () => setFilter('')),
     cmd('pinFiles.sort', async () => {
       const current = provider.sortMode();
       const picked = await vscode.window.showQuickPick(

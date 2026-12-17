@@ -54,6 +54,18 @@
     },
     "commands": [
       {
+        "command": "pinFiles.search",
+        "title": "Search Pins",
+        "category": "Pin Files",
+        "icon": "$(search)"
+      },
+      {
+        "command": "pinFiles.clearFilter",
+        "title": "Clear Filter",
+        "category": "Pin Files",
+        "icon": "$(close)"
+      },
+      {
         "command": "pinFiles.pin",
         "title": "Add to Pinned",
         "category": "Pin Files",
@@ -150,6 +162,16 @@
         }
       ],
       "view/title": [
+        {
+          "command": "pinFiles.search",
+          "when": "view == pinnedFiles",
+          "group": "navigation@0"
+        },
+        {
+          "command": "pinFiles.clearFilter",
+          "when": "view == pinnedFiles && pinFiles.filtering",
+          "group": "navigation@0"
+        },
         {
           "command": "pinFiles.newGroup",
           "when": "view == pinnedFiles",
@@ -284,6 +306,13 @@
           "markdownDescription": "Show the automatic **By date** folder: every pin grouped into Today, Yesterday, This week, This month and Older (by date pinned)."
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "pinFiles.search",
+        "key": "shift+alt+p",
+        "mac": "shift+alt+p"
+      }
+    ]
   }
 }

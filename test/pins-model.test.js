@@ -202,3 +202,27 @@ test('planMoves / applyMoves / removeEmptyGroups', () => {
   assert.deepStrictEqual(m.removeEmptyGroups(d), ['Old']);
   assert.deepStrictEqual(m.planMoves(d, (p) => p.group, 'all'), []);
 });
+
+test('filterData keeps matching pins and the folders that hold them', () => {
+  const d = m.normalize({
+    pins: ['README.md', 'src/app.js'],
+    added: { 'README.md': '2026-01-01T00:00:00Z' },
+    groups: [
+      { name: 'Docs', pins: ['guide.md', 'notes.txt'], groups: [{ name: 'API', pins: ['readme-api.md'] }] },
+      { name: 'Games', pins: ['chess.js'] },
+    ],
+  });
+  const r = m.filterData(d, 'README');
+  assert.deepStrictEqual(r.pins, ['README.md']);
+  assert.deepStrictEqual(r.added, { 'README.md': '2026-01-01T00:00:00Z' });
+  assert.deepStrictEqual(m.groupPaths(r), ['Docs', 'Docs/API']);
+  assert.deepStrictEqual(m.findGroup(r, 'Docs/API').pins, ['readme-api.md']);
+  assert.deepStrictEqual(m.findGroup(r, 'Docs').pins, []);
+  // Words match the folder path too, in any order.
+  const r2 = m.filterData(d, 'md docs');
+  assert.deepStrictEqual(m.findGroup(r2, 'Docs').pins, ['guide.md']);
+  assert.deepStrictEqual(r2.pins, []);
+  assert.strictEqual(m.countPins(m.filterData(d, 'nothing-here')), 0);
+  assert.strictEqual(m.filterData(d, '  '), d);
+  assert.strictEqual(m.countPins(d), 6, 'original untouched');
+});

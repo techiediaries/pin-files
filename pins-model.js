@@ -362,6 +362,25 @@ function removeEmptyGroups(data) {
   return removed;
 }
 
+// --- search -------------------------------------------------------------------
+// A pin matches when every word of the query appears (any case) in "<folder path> <pin path>",
+// so "docs readme" finds README.md inside the Docs folder. Returns a pruned copy of the data:
+// only matching pins, and only the folders that still hold one. Empty query = everything.
+function filterData(data, query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (text) => words.every((w) => text.toLowerCase().includes(w));
+  const walk = (node, groupPath) => {
+    const pins = node.pins.filter((p) => hit(`${groupPath} ${p}`));
+    const added = {};
+    for (const p of pins) if (node.added[p]) added[p] = node.added[p];
+    const groups = node.groups
+      .map((g) => ({ name: g.name, ...(g.created ? { created: g.created } : {}), ...walk(g, groupPath ? `${groupPath}/${g.name}` : g.name) }))
+      .filter((g) => g.pins.length || g.groups.length);
+    return { pins, added, groups };
+  };
+  return words.length ? walk(data, '') : data;
+}
+
 // What to write to disk: no empty "added" maps, and flat ({ pins }) until a folder exists.
 function serialize(data) {
   const node = (n) => ({
@@ -422,4 +441,5 @@ module.exports = {
   planMoves,
   applyMoves,
   removeEmptyGroups,
+  filterData,
 };

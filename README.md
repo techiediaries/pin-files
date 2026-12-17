@@ -65,6 +65,18 @@ Yesterday, This week, This month, Older**, by the date you pinned it. Each pin
 shows the folder it really lives in; unpinning or moving it there acts on that
 folder. You cannot drop into it: it is computed, not saved.
 
+## Search
+
+Click **🔍** in the Pinned view's title bar, or press **Shift+Alt+P**.
+
+- Type to find any pin (by name, folder or path) or folder; **Enter** opens the
+  pin (a pinned folder is revealed in the Explorer).
+- The first line, **Filter the view by "…"**, keeps only the matching pins in the
+  view, inside their folders. Picking a folder filters to that folder. Every word
+  must match, in any order: `docs readme` finds `README.md` in the Docs folder.
+- While a filter is on, the view says so at the top; click **✕** in the title
+  bar to see everything again.
+
 ## 3. Sort
 
 Title bar → **Sort…** (list icon):
